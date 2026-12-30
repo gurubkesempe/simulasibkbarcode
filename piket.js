@@ -76,6 +76,7 @@ function enterApp(){
   $('#loginView').classList.add('hidden');
   $('#appView').classList.remove('hidden');
   busy = false; lastCode = '';
+  $('#petugasNama').textContent = localStorage.getItem(LS_NAMA) || 'Guru Piket';
   resetStandby('Menyalakan kamera...');
   startCamera();
   loadSchoolProfile();

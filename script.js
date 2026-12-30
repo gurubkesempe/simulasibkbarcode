@@ -134,6 +134,7 @@ const RealAdapter = {
     const res = await fetch(API_URL, { method:'POST', body: JSON.stringify({ action:'getAllBatch', token: API_TOKEN }) });
     const json = await res.json();
     if (!json.ok) throw new Error(json.error || 'Gagal mengambil data');
+    if (!json.ok) throw new Error(json.error || 'Gagal mengambil data');
     return json.data;
   },
   async create(type, data){
@@ -249,6 +250,7 @@ const DemoAdapter = {
     out.masterPelanggaran = this.read('masterPelanggaran');
     out.guru = this.read('guru');
     out.konselor = this.read('konselor');
+    out.akunPiket = this.read('akunPiket');
     out.siswaLulus = this.read('siswaLulus');
     out.pengaturan = await this.getSettings();
     return out;
@@ -492,20 +494,46 @@ function isThisMonth(dateStr){
 }
 
 /* ---------------- DATA LOADING ---------------- */
+/* Salinan data di IndexedDB supaya aplikasi langsung tampil saat dibuka,
+   lalu diperbarui dari server di belakang layar. Dihapus saat Keluar. */
+function cacheOp(mode, run){
+  return new Promise(resolve => {
+    try{
+      const open = indexedDB.open('bk_cache', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('kv');
+      open.onerror = () => resolve(null);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('kv', mode), req = run(tx.objectStore('kv'));
+        tx.oncomplete = () => { db.close(); resolve(req.result); };
+        tx.onerror = tx.onabort = () => { db.close(); resolve(null); };
+      };
+    }catch(e){ resolve(null); }
+  });
+}
+function applyData(data){
+  TYPES.forEach(t => STATE[t] = data[t] || []);
+  ['masterPelanggaran','guru','konselor','siswaLulus','akunPiket'].forEach(k => STATE[k] = data[k] || []);
+  applySettingsFromServer(data.pengaturan || {});
+  applyProfileFromServer(data._me);
+  populateClassFilters();
+  renderCurrentPage();
+  renderDashboard();
+}
+let firstLoad = true;
 async function loadAll(){
-  showLoading(true);
+  const token = API_TOKEN, demo = localStorage.getItem('bk_demo_mode') === '1';
+  let fromCache = false;
+  if (firstLoad && !demo){
+    const c = await cacheOp('readonly', st => st.get('all'));
+    if (c && c.owner === token){ applyData(c.data); fromCache = true; toast('Menampilkan data terakhir, sedang memperbarui...'); }
+  }
+  firstLoad = false;
+  if (!fromCache) showLoading(true);
   try{
     const data = await adapter.getAllBatch();
-    TYPES.forEach(t => STATE[t] = data[t] || []);
-    STATE.masterPelanggaran = data.masterPelanggaran || [];
-    STATE.guru = data.guru || [];
-    STATE.konselor = data.konselor || [];
-    STATE.siswaLulus = data.siswaLulus || [];
-    applySettingsFromServer(data.pengaturan || {});
-    applyProfileFromServer(data._me);
-    populateClassFilters();
-    renderCurrentPage();
-    renderDashboard();
+    if (token !== API_TOKEN) return; // sudah logout/ganti akun
+    applyData(data);
+    if (!demo) cacheOp('readwrite', st => st.put({ owner: token, data }, 'all'));
   }catch(err){
     toast('Gagal memuat data: ' + err.message, 'error');
   }finally{
@@ -713,7 +741,7 @@ function goToPage(page){
   $(`#page-${page}`)?.classList.add('active');
   $all('.nav-item[data-page]').forEach(n => n.classList.toggle('active', n.dataset.page === page));
   $all('.bn-item[data-page]').forEach(n => n.classList.toggle('active', n.dataset.page === page));
-  const titles = { dashboard:'Dashboard', siswa:'Data Siswa', absensi:'Absensi', pelanggaran:'Pelanggaran', konseling:'Konseling', kolaborasi:'Kolaborasi', laporan:'Laporan', kenaikan:'Kenaikan & Kelulusan' };
+  const titles = { dashboard:'Dashboard', siswa:'Data Siswa', absensi:'Absensi', pelanggaran:'Pelanggaran', konseling:'Konseling', kolaborasi:'Kolaborasi', laporan:'Laporan', kenaikan:'Kenaikan & Kelulusan', piket:'Guru Piket' };
   $('#pageTitle').textContent = titles[page] || page;
   closeMoreSheet();
   hideSearchDropdown();
@@ -727,6 +755,7 @@ function renderCurrentPage(q){
   if (currentPage === 'konseling') renderKonseling(q);
   if (currentPage === 'kolaborasi') renderKolaborasi(q);
   if (currentPage === 'kenaikan') renderKenaikan();
+  if (currentPage === 'piket') renderPiket();
 }
 
 $all('.nav-item[data-page]').forEach(n => n.addEventListener('click', e => { e.preventDefault(); goToPage(n.dataset.page); }));
@@ -1331,6 +1360,7 @@ $('#filterKelasSiswa').addEventListener('change', () => renderSiswa());
 
 /* ---------------- ABSENSI ---------------- */
 function renderAbsensi(searchQuery){
+  if (typeof searchQuery !== 'string') searchQuery = ''; // dari event filter
   const tgl = $('#filterTglAbsensi').value;
   const kelas = $('#filterKelasAbsensi').value;
   const status = $('#filterStatusAbsensi').value;
@@ -1343,7 +1373,7 @@ function renderAbsensi(searchQuery){
   if (!rows.length){ tbody.innerHTML=''; emptyState.style.display='block'; return; }
   emptyState.style.display='none';
   const badgeCls = { Hadir:'success', Sakit:'info', Izin:'amber', Alpa:'danger' };
-  tbody.innerHTML = rows.map(a => `<tr>
+  tbody.innerHTML = pageRows(rows, tbody, renderAbsensi, searchQuery).map(a => `<tr>
       <td>${fmtDate(a.Tanggal)}</td><td>${escapeHtml(a.Nama||'-')}</td><td>${escapeHtml(a.Kelas||'-')}</td>
       <td><span class="badge badge--${badgeCls[a.Status]||'muted'}">${escapeHtml(a.Status||'-')}</span></td>
       <td>${escapeHtml(a.Keterangan||'-')}</td>
@@ -1355,8 +1385,28 @@ function renderAbsensi(searchQuery){
 }
 ['#filterTglAbsensi','#filterKelasAbsensi','#filterStatusAbsensi'].forEach(sel => $(sel).addEventListener('change', renderAbsensi));
 
+/* Hanya 100 baris pertama yang digambar; sisanya lewat tombol. */
+const rowLimit = {};
+function pageRows(rows, tbody, render, q){
+  const id = render.name, table = tbody.closest('table');
+  let btn = document.getElementById('more-' + id);
+  if (!btn){
+    btn = document.createElement('button');
+    btn.id = 'more-' + id; btn.type = 'button'; btn.className = 'btn';
+    btn.style.margin = '12px auto';
+    table.parentElement.after(btn);
+    btn.onclick = () => { rowLimit[id] = (rowLimit[id] || 100) + 100; render(btn.query); };
+  }
+  btn.query = q;
+  const n = rowLimit[id] || 100;
+  btn.style.display = rows.length > n ? 'block' : 'none';
+  btn.textContent = `Tampilkan 100 lagi (${n} dari ${rows.length})`;
+  return rows.slice(0, n);
+}
+
 /* ---------------- PELANGGARAN ---------------- */
 function renderPelanggaran(searchQuery){
+  if (typeof searchQuery !== 'string') searchQuery = ''; // dari event filter
   const kelas = $('#filterKelasPelanggaran').value;
   const bulan = $('#filterBulanPelanggaran').value; // yyyy-mm
   let rows = STATE.pelanggaran.filter(p => (!kelas || p.Kelas===kelas) && (!bulan || (p.Tanggal||'').startsWith(bulan)));
@@ -1366,7 +1416,7 @@ function renderPelanggaran(searchQuery){
   const emptyState = $('#page-pelanggaran .empty-state');
   if (!rows.length){ tbody.innerHTML=''; emptyState.style.display='block'; return; }
   emptyState.style.display='none';
-  tbody.innerHTML = rows.map(p => `<tr>
+  tbody.innerHTML = pageRows(rows, tbody, renderPelanggaran, searchQuery).map(p => `<tr>
       <td>${fmtDate(p.Tanggal)}</td><td>${escapeHtml(p.Nama||'-')}</td><td>${escapeHtml(p.Kelas||'-')}</td>
       <td>${escapeHtml(p.JenisPelanggaran||'-')}</td>
       <td><span class="badge badge--danger">${escapeHtml(p.Poin||0)} poin</span></td>
@@ -3844,12 +3894,15 @@ function applyRoleUI(){
      Konselor di tampilan (bukan cuma Guru Mapel yang sudah tertutup lewat
      aturan umum di atas). */
   $all('.nav-item[data-page="kenaikan"]').forEach(n => n.classList.toggle('hidden', isGuru || isKonselor));
+  $all('.nav-item[data-page="piket"]').forEach(n => n.classList.toggle('hidden', isGuru || isKonselor));
   updateRoleBadge();
   if (isGuru) goToPage('pelanggaran');
   else if (isKonselor) goToPage('konseling');
 }
 
 function logout(){
+  cacheOp('readwrite', st => st.delete('all'));
+  firstLoad = true;
   API_TOKEN = ''; USER_ROLE = 'admin'; GURU_NAMA = ''; GURU_KELAS = []; KONSELOR_NAMA = ''; KONSELOR_KELAS = [];
   localStorage.removeItem('bk_api_token');
   localStorage.removeItem('bk_role');
@@ -4015,25 +4068,6 @@ function openSettings(){
       <button class="btn btn-primary" id="settingsProfileSaveBtn" type="button" style="margin-top:14px"><i class="fa-solid fa-check"></i> Simpan Profil Sekolah</button>
     </div>
 
-    <div class="field full backup-box" id="piketAccountBox">
-      <label>Akun Guru Piket (Absensi QR)</label>
-      <p class="muted" style="margin:2px 0 10px">Satu akun bersama untuk semua guru piket, dipakai login di halaman <b>piket.html</b>. Akun ini hanya bisa mencatat absen lewat scan QR — tidak bisa melihat data lain. Password disimpan aman di server (tidak tampil di Google Sheet).</p>
-      <div class="field full" style="margin-bottom:12px">
-        <label>Nama Tampilan</label>
-        <input type="text" id="piketNama" placeholder="Contoh: Guru Piket" autocomplete="off" />
-      </div>
-      <div class="field full" style="margin-bottom:12px">
-        <label>Username</label>
-        <input type="text" id="piketUsername" placeholder="Contoh: piket" autocomplete="off" />
-      </div>
-      <div class="field full" style="margin-bottom:4px">
-        <label>Password</label>
-        <input type="text" id="piketPassword" placeholder="Memuat..." autocomplete="new-password" />
-        <p class="muted" id="piketPasswordHint" style="margin-top:4px;font-size:11.5px">Minimal 6 karakter. Mengganti password membuat semua sesi piket yang sedang login harus login ulang.</p>
-      </div>
-      <button class="btn btn-primary" id="piketSaveBtn" type="button" style="margin-top:10px"><i class="fa-solid fa-check"></i> Simpan Akun Guru Piket</button>
-    </div>
-
     <div class="field full" style="margin-bottom:16px">
       <label>URL Web App Google Apps Script</label>
       <input type="url" id="settingsApiUrl" value="${escapeHtml(API_URL)}" placeholder="https://script.google.com/macros/s/xxxxx/exec" />
@@ -4109,44 +4143,6 @@ function openSettings(){
     }
   });
 
-  // ---- Akun Guru Piket ----
-  let piketPasswordAlreadySet = false;
-  (async () => {
-    try{
-      const acc = await adapter.getPiketAccount();
-      piketPasswordAlreadySet = !!acc.passwordSet;
-      $('#piketNama').value = acc.nama || '';
-      $('#piketUsername').value = acc.username || '';
-      $('#piketPassword').placeholder = piketPasswordAlreadySet ? 'Kosongkan jika tidak ingin mengubah password' : 'Isi password untuk akun piket';
-    }catch(err){
-      $('#piketPassword').placeholder = 'Isi password untuk akun piket';
-      toast('Akun Guru Piket belum bisa dimuat: ' + err.message + ' (pastikan Code.gs terbaru sudah di-deploy).', 'error');
-    }
-  })();
-  $('#piketSaveBtn').addEventListener('click', async () => {
-    const nama = $('#piketNama').value.trim();
-    const username = $('#piketUsername').value.trim();
-    const password = $('#piketPassword').value;
-    if (!username){ toast('Username Guru Piket wajib diisi.', 'error'); return; }
-    if (!piketPasswordAlreadySet && !password){ toast('Password wajib diisi untuk akun piket baru.', 'error'); return; }
-    if (password && password.length < 6){ toast('Password minimal 6 karakter.', 'error'); return; }
-    const btn = $('#piketSaveBtn');
-    const originalLabel = btn.innerHTML;
-    btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Menyimpan...';
-    try{
-      const data = { nama: nama || 'Guru Piket', username };
-      if (password) data.password = password;
-      const res = await adapter.savePiketAccount(data);
-      piketPasswordAlreadySet = !!res.passwordSet;
-      $('#piketPassword').value = '';
-      $('#piketPassword').placeholder = 'Kosongkan jika tidak ingin mengubah password';
-      toast('Akun Guru Piket disimpan. Login di halaman piket.html.', 'success');
-    }catch(err){
-      toast(err.message, 'error');
-    }finally{
-      btn.disabled = false; btn.innerHTML = originalLabel;
-    }
-  });
 
   // ---- Koneksi & backup ----
   $('#settingsBackupBtn').addEventListener('click', downloadFullBackup);
@@ -4678,6 +4674,46 @@ function openKonselorAccounts(){
 $('#hamburgerBtn').addEventListener('click', openMoreSheet);
 
 /* ---------------- INIT ---------------- */
+/* ---------------- AKUN GURU PIKET ---------------- */
+function renderPiket(){
+  const list = STATE.akunPiket || [];
+  $('#piketList').innerHTML = list.length ? list.map(a => `<div class="backup-box" style="display:flex;gap:10px;align-items:center;margin-bottom:8px">
+      <div style="flex:1"><b>${escapeHtml(a.Nama)}</b><br><span class="muted">${escapeHtml(a.Username)}, ${escapeHtml(a.Status || 'Aktif')}</span></div>
+      <button class="icon-btn-sm" data-pk-edit="${escapeHtml(a.ID)}" title="Ubah"><i class="fa-solid fa-pen"></i></button>
+      <button class="icon-btn-sm danger" data-pk-del="${escapeHtml(a.ID)}" title="Hapus"><i class="fa-solid fa-trash"></i></button>
+    </div>`).join('') : '<p class="muted">Belum ada akun. Isi formulir di atas untuk membuat akun pertama.</p>';
+}
+$('#piketForm').addEventListener('reset', () => { $('#pkId').value = ''; });
+$('#piketForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const id = $('#pkId').value;
+  const data = { Nama: $('#pkNama').value.trim(), Username: $('#pkUser').value.trim(), Password: $('#pkPass').value, Status: $('#pkStatus').value };
+  const dup = (STATE.akunPiket || []).some(a => String(a.ID) !== id && String(a.Username).toLowerCase() === data.Username.toLowerCase());
+  if (dup){ toast('Username sudah dipakai.', 'error'); return; }
+  showLoading(true);
+  try{
+    if (id) await adapter.update('akunPiket', id, data); else await adapter.create('akunPiket', data);
+    e.target.reset();
+    await loadAll();
+    toast('Akun guru piket disimpan.', 'success');
+  }catch(err){ toast(err.message, 'error'); }
+  finally{ showLoading(false); }
+});
+$('#piketList').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-pk-edit]'), del = e.target.closest('[data-pk-del]');
+  const id = ed ? ed.dataset.pkEdit : del ? del.dataset.pkDel : '';
+  const a = (STATE.akunPiket || []).find(x => String(x.ID) === id);
+  if (!a) return;
+  if (ed){
+    $('#pkId').value = a.ID; $('#pkNama').value = a.Nama; $('#pkUser').value = a.Username;
+    $('#pkPass').value = a.Password; $('#pkStatus').value = a.Status || 'Aktif';
+    $('#piketForm').scrollIntoView();
+  } else if (confirm('Hapus akun ' + a.Nama + '?')){
+    try{ await adapter.delete('akunPiket', id); await loadAll(); }
+    catch(err){ toast(err.message, 'error'); }
+  }
+});
+
 (function init(){
   if (localStorage.getItem('bk_demo_mode') === '1'){
     adapter = DemoAdapter; DemoAdapter.seedIfEmpty(); enterApp();

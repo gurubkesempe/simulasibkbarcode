@@ -102,6 +102,7 @@
       <a href="#kolaborasi" class="nav-item" data-page="kolaborasi"><i class="fa-solid fa-people-arrows"></i><span>Kolaborasi</span></a>
       <a href="#laporan" class="nav-item" data-page="laporan"><i class="fa-solid fa-file-pdf"></i><span>Laporan</span></a>
       <a href="#kenaikan" class="nav-item" data-page="kenaikan"><i class="fa-solid fa-arrow-up-right-dots"></i><span>Kenaikan &amp; Kelulusan</span></a>
+      <a href="#piket" class="nav-item" data-page="piket"><i class="fa-solid fa-qrcode"></i><span>Guru Piket</span></a>
     </nav>
     <div class="sidebar-foot">
       <button id="guruAccountsBtn" class="nav-item nav-item--ghost"><i class="fa-solid fa-users-gear"></i><span>Akun Guru Mapel</span></button>
@@ -377,6 +378,20 @@
       </section>
 
       <!-- ===== KENAIKAN & KELULUSAN ===== -->
+      <section class="page" id="page-piket">
+        <p class="muted">Setiap guru piket punya akun sendiri untuk masuk di <a href="piket.html" target="_blank">halaman piket</a>. Namanya tampil di halaman itu dan tercatat di riwayat absensi.</p>
+        <form id="piketForm" class="backup-box" autocomplete="off" style="margin:12px 0">
+          <input type="hidden" id="pkId">
+          <div class="field"><label>Nama guru</label><input id="pkNama" required maxlength="80"></div>
+          <div class="field"><label>Username</label><input id="pkUser" required maxlength="50"></div>
+          <div class="field"><label>Password (minimal 6 karakter)</label><input id="pkPass" required minlength="6"></div>
+          <div class="field"><label>Status</label><select id="pkStatus"><option>Aktif</option><option>Nonaktif</option></select></div>
+          <button class="btn btn-primary" type="submit">Simpan akun</button>
+          <button class="btn" type="reset">Batal</button>
+        </form>
+        <div id="piketList"></div>
+      </section>
+
       <section class="page" id="page-kenaikan">
         <div class="card">
           <div class="card-head"><h3>Kenaikan Kelas</h3></div>
@@ -438,6 +453,7 @@
       <a href="#kolaborasi" class="nav-item" data-page="kolaborasi"><i class="fa-solid fa-people-arrows"></i><span>Kolaborasi</span></a>
       <a href="#laporan" class="nav-item" data-page="laporan"><i class="fa-solid fa-file-pdf"></i><span>Laporan</span></a>
       <a href="#kenaikan" class="nav-item" data-page="kenaikan"><i class="fa-solid fa-arrow-up-right-dots"></i><span>Kenaikan &amp; Kelulusan</span></a>
+      <a href="#piket" class="nav-item" data-page="piket"><i class="fa-solid fa-qrcode"></i><span>Guru Piket</span></a>
       <button class="nav-item nav-item--ghost" id="guruAccountsBtnMobile"><i class="fa-solid fa-users-gear"></i><span>Akun Guru Mapel</span></button>
       <button class="nav-item nav-item--ghost" id="konselorAccountsBtnMobile"><i class="fa-solid fa-user-shield"></i><span>Akun Guru BK (Konselor)</span></button>
       <button class="nav-item nav-item--ghost pwa-install-btn" type="button"><i class="fa-solid fa-download"></i><span>Pasang Aplikasi</span></button>
