@@ -10,7 +10,7 @@
    ============================================================ */
 
 /* URL Web App — HARUS sama dengan DEFAULT_API_URL di script.js. */
-const API_URL = 'https://script.google.com/macros/s/AKfycbwuTBqaFSzfvBUUstZOg76dLEqa42qo0NtjAIGyxhMQQwr7RA-t3ypfmLxcebcMlEABLA/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwwi6nN6lFET_2xeEla2kENUm31S1oRDZr65IEhVwMaC8ZnimFLueLgqjcQIlPuR1QvRA/exec';
 
 const LS_TOKEN = 'bk_piket_token';
 const LS_NAMA = 'bk_piket_nama';

@@ -379,7 +379,12 @@
 
       <!-- ===== KENAIKAN & KELULUSAN ===== -->
       <section class="page" id="page-piket">
-        <p class="muted">Setiap guru piket punya akun sendiri untuk masuk di <a href="piket.html" target="_blank">halaman piket</a>. Namanya tampil di halaman itu dan tercatat di riwayat absensi.</p>
+        <p class="muted">Setiap guru piket punya akun sendiri untuk masuk di <a href="piket.html" target="_blank">halaman piket</a>. Namanya tampil di bagian atas halaman itu.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button class="btn" type="button" id="pkTemplate"><i class="fa-solid fa-download"></i> Unduh template</button>
+          <button class="btn" type="button" id="pkImport"><i class="fa-solid fa-upload"></i> Upload template</button>
+          <input type="file" id="pkFile" accept=".xlsx,.xls,.csv" hidden>
+        </div>
         <form id="piketForm" class="backup-box" autocomplete="off" style="margin:12px 0">
           <input type="hidden" id="pkId">
           <div class="field"><label>Nama guru</label><input id="pkNama" required maxlength="80"></div>

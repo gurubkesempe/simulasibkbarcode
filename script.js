@@ -25,7 +25,7 @@ const STATE = { siswa:[], absensi:[], pelanggaran:[], konseling:[], kolaborasi:[
    situs ini (lihat PANDUAN-UPDATE.md), supaya guru mapel tidak perlu tahu atau
    menempel URL Apps Script sama sekali. Kalau dikosongkan, layar Admin BK tetap
    bisa mengisi URL secara manual seperti sebelumnya (mode lama tidak rusak). */
-const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbwuTBqaFSzfvBUUstZOg76dLEqa42qo0NtjAIGyxhMQQwr7RA-t3ypfmLxcebcMlEABLA/exec';
+const DEFAULT_API_URL = 'https://script.google.com/macros/s/AKfycbwwi6nN6lFET_2xeEla2kENUm31S1oRDZr65IEhVwMaC8ZnimFLueLgqjcQIlPuR1QvRA/exec';
 
 /* URL Web App yang pernah tersimpan di browser (localStorage) dulu SELALU menang atas
    DEFAULT_API_URL, jadi setelah URL di file ini diganti, browser yang sudah pernah login
@@ -4711,6 +4711,43 @@ $('#piketList').addEventListener('click', async e => {
   } else if (confirm('Hapus akun ' + a.Nama + '?')){
     try{ await adapter.delete('akunPiket', id); await loadAll(); }
     catch(err){ toast(err.message, 'error'); }
+  }
+});
+
+const PIKET_COLUMNS = ['Nama','Username','Password','Status'];
+$('#pkTemplate').addEventListener('click', () => {
+  if (typeof XLSX === 'undefined'){ toast('Pustaka Excel belum termuat. Periksa koneksi internet.', 'error'); return; }
+  const ws = XLSX.utils.json_to_sheet([
+    { Nama:'Budi Santoso, S.Pd', Username:'piket.budi', Password:'ganti123', Status:'Aktif' },
+    { Nama:'Siti Aminah, S.Pd', Username:'piket.siti', Password:'ganti456', Status:'Aktif' }
+  ], { header: PIKET_COLUMNS });
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Guru Piket');
+  XLSX.writeFile(wb, 'Template_Akun_GuruPiket.xlsx');
+});
+$('#pkImport').addEventListener('click', () => $('#pkFile').click());
+$('#pkFile').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  showLoading(true);
+  try{
+    const wb = XLSX.read(await file.arrayBuffer(), { type:'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval:'' });
+    const valid = rows.map(r => {
+      const o = {};
+      PIKET_COLUMNS.forEach(c => o[c] = String(r[c] ?? '').trim());
+      o.Status = o.Status.toLowerCase() === 'nonaktif' ? 'Nonaktif' : 'Aktif';
+      return o;
+    }).filter(o => o.Nama && o.Username && o.Password.length >= 6);
+    if (!valid.length){ toast('Tidak ada baris valid. Isi Nama, Username, dan Password minimal 6 karakter.', 'error'); return; }
+    const res = await adapter.importBulk('akunPiket', valid, 'Username');
+    await loadAll();
+    toast(`${res.added} akun ditambahkan, ${res.skipped} username sudah ada, ${rows.length - valid.length} baris tidak lengkap.`, 'success');
+  }catch(err){
+    toast('Gagal mengimpor file: ' + err.message, 'error');
+  }finally{
+    showLoading(false);
+    e.target.value = '';
   }
 });
 
